@@ -3,75 +3,103 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080d1b">
-  <title>KPLI.COM - Online Meeting</title>
+  <title>KPLI.COM - Ruang Meeting</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="header">
   <a class="logo" href="/">KPLI<span>.COM</span></a>
-  <div class="status"><span></span> Online Meeting</div>
+  <span class="online">● ONLINE MEETING</span>
 </header>
 
 <main>
   <section id="home" class="home">
     <div class="hero">
-      <div class="tag">VIDEO CONFERENCE PLATFORM</div>
-      <h1>Meeting Online<br><span>Tanpa Batas.</span></h1>
-      <p>Terhubung dengan teman, keluarga, dan rekan kerja di mana saja. Hingga 30 peserta dalam satu ruangan.</p>
+      <span class="tag">KPLI ONLINE CONFERENCE</span>
+      <h1>Selamat Datang<br><span>di KPLI.COM</span></h1>
+      <p>Ruang komunikasi resmi ketua dan karyawan KPLI.</p>
+      <div class="features">
+        <span>✓ Video Meeting</span>
+        <span>✓ Audio Call</span>
+        <span>✓ Maksimal 30 Peserta</span>
+      </div>
     </div>
 
     <div class="panel">
-      <label>Nama Anda</label>
-      <input id="name" maxlength="40" placeholder="Masukkan nama Anda">
+      <h2>Masuk Ruang Meeting</h2>
+      <label>Nama lengkap</label>
+      <input id="name" maxlength="40" placeholder="Masukkan nama">
 
-      <button id="createBtn" class="primary">＋ Buat Meeting Baru</button>
+      <label>Masuk sebagai</label>
+      <select id="role">
+        <option value="employee">Karyawan</option>
+        <option value="host">Ketua / Admin</option>
+      </select>
 
-      <div class="separator"><span>ATAU</span></div>
+      <div id="passwordArea" class="hidden">
+        <label>Password Ketua</label>
+        <input id="password" type="password"
+          placeholder="Masukkan password ketua">
+      </div>
 
-      <label>Kode Ruangan</label>
-      <input id="roomCode" placeholder="Masukkan kode meeting">
+      <button id="joinBtn" class="primary">
+        Masuk ke Ruang Meeting
+      </button>
 
-      <button id="joinBtn" class="secondary">Gabung Meeting</button>
-      <p id="homeMessage" class="message"></p>
+      <p id="message" class="message"></p>
+      <p class="note">Karyawan cukup memilih Karyawan dan memasukkan nama.</p>
     </div>
   </section>
 
-  <section id="meeting" class="meeting hidden">
-    <div class="meeting-top">
+  <section id="meeting" class="hidden">
+    <div class="meeting-head">
       <div>
-        <strong>KPLI.COM</strong>
-        <small id="roomLabel">Meeting Room</small>
+        <h2>KPLI.COM</h2>
+        <p id="roleLabel">Ruang Meeting</p>
       </div>
-      <button id="copyBtn" class="copy">Salin Link Undangan</button>
+      <button id="copyBtn" class="secondary">Salin Link Undangan</button>
+    </div>
+
+    <div class="meeting-info">
+      <span id="count">0 Peserta</span>
+      <span>● Ruang Ketua</span>
     </div>
 
     <div id="videoGrid" class="video-grid"></div>
 
-    <div class="meeting-bottom">
-      <button id="micBtn" class="control">🎙️ <span>Mic</span></button>
-      <button id="cameraBtn" class="control">📷 <span>Kamera</span></button>
-      <button id="chatBtn" class="control">💬 <span>Chat</span></button>
+    <section id="adminPanel" class="admin-panel hidden">
+      <h3>Panel Ketua / Admin</h3>
+      <p>Daftar peserta yang bergabung</p>
+      <div id="participants"></div>
+      <button id="refreshBtn" class="secondary">Perbarui Peserta</button>
+    </section>
+
+    <div class="controls">
+      <button id="micBtn" class="control">🎙️ Mikrofon</button>
+      <button id="cameraBtn" class="control">📷 Kamera</button>
+      <button id="chatBtn" class="control">💬 Chat</button>
       <button id="leaveBtn" class="leave">☎ Keluar</button>
     </div>
 
-    <aside id="chatPanel" class="chat-panel hidden">
-      <div class="chat-heading">
-        <strong>Obrolan Meeting</strong>
+    <div id="chatPanel" class="chat-panel hidden">
+      <div class="chat-head">
+        <strong>Chat Meeting</strong>
         <button id="closeChat">✕</button>
       </div>
       <div id="chatMessages" class="chat-messages"></div>
       <form id="chatForm">
-        <input id="chatInput" maxlength="500" placeholder="Tulis pesan...">
-        <button type="submit">Kirim</button>
+        <input id="chatInput" maxlength="500"
+          placeholder="Tulis pesan...">
+        <button>Kirim</button>
       </form>
-    </aside>
+    </div>
   </section>
 </main>
 
-<footer>© 2026 KPLI.COM · Online Meeting Platform</footer>
+<footer>© 2026 KPLI.COM | Online Meeting</footer>
 
 <script type="module" src="script.js"></script>
 </body>
