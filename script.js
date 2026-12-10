@@ -1,48 +1,171 @@
 
 import { Room, RoomEvent, Track } from
-  "https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
+"https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
 
 const $ = id => document.getElementById(id);
 
 let room = null;
 let myName = "";
-let currentRoom = "";
+let myRole = "employee";
+let session = "";
+let busy = false;
 
-const home = $("home");
-const meeting = $("meeting");
-const videoGrid = $("videoGrid");
+$("role").addEventListener("change", () => {
+  $("passwordArea").classList.toggle(
+    "hidden",
+    $("role").value !== "host"
+  );
+});
 
-function message(text) {
-  $("homeMessage").textContent = text;
+function showError(text) {
+  $("message").textContent = text;
 }
 
-function participantTile(identity, name) {
-  let tile = document.getElementById("tile-" + CSS.escape(identity));
+async function api(path, data = {}, method = "POST") {
+  const response = await fetch(path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Authorization: "Bearer " + session } : {})
+    },
+    ...(method === "GET" ? {} : {
+      body: JSON.stringify(data)
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "Permintaan gagal.");
+  }
+
+  return result;
+}
+
+async function enterMeeting() {
+  if (busy) return;
+
+  const name = $("name").value.trim();
+  const role = $("role").value;
+
+  if (!name) return showError("Masukkan nama Anda.");
+
+  busy = true;
+  $("joinBtn").disabled = true;
+  showError("Sedang menghubungkan...");
+
+  try {
+    if (role === "host") {
+      const login = await api("/api/host/login", {
+        password: $("password").value
+      });
+
+      session = login.session;
+    }
+
+    const result = await api("/api/token", {
+      name,
+      role,
+      session
+    });
+
+    myName = name;
+    myRole = result.role;
+
+    room = new Room({
+      adaptiveStream: true,
+      dynacast: true
+    });
+
+    registerEvents();
+
+    await room.connect(result.url, result.token);
+
+    $("home").classList.add("hidden");
+    $("meeting").classList.remove("hidden");
+    $("adminPanel").classList.toggle(
+      "hidden",
+      myRole !== "host"
+    );
+
+    $("roleLabel").textContent =
+      myRole === "host" ? "Ketua / Host" : "Karyawan";
+
+    await room.localParticipant.setCameraEnabled(true);
+    await room.localParticipant.setMicrophoneEnabled(true);
+
+    showParticipant(room.localParticipant);
+
+    room.remoteParticipants.forEach(showParticipant);
+
+    if (myRole === "host") {
+      await refreshParticipants();
+    }
+
+  } catch (error) {
+    if (room) {
+      await room.disconnect();
+      room = null;
+    }
+
+    showError(error.message);
+  } finally {
+    busy = false;
+    $("joinBtn").disabled = false;
+  }
+}
+
+function createTile(identity, name) {
+  let tile = document.getElementById(
+    "tile-" + CSS.escape(identity)
+  );
 
   if (!tile) {
     tile = document.createElement("div");
     tile.className = "video-tile";
     tile.id = "tile-" + identity;
 
-    const label = document.createElement("div");
+    const label = document.createElement("span");
     label.className = "participant-name";
     label.textContent = name || identity;
 
     tile.appendChild(label);
-    videoGrid.appendChild(tile);
+    $("videoGrid").appendChild(tile);
   }
 
   return tile;
 }
 
-function attachTrack(track, identity, name) {
-  const tile = participantTile(identity, name);
+function showParticipant(participant) {
+  const tile = createTile(
+    participant.identity,
+    participant.name
+  );
+
+  participant.trackPublications.forEach(publication => {
+    if (publication.track) {
+      attachTrack(
+        publication.track,
+        participant.identity,
+        participant.name,
+        tile
+      );
+    }
+  });
+
+  updateCount();
+}
+
+function attachTrack(track, identity, name, tile) {
+  tile = tile || createTile(identity, name);
+
   const element = track.attach();
 
   if (track.kind === Track.Kind.Video) {
     element.autoplay = true;
     element.playsInline = true;
     element.muted = identity === room.localParticipant.identity;
+
     tile.querySelectorAll("video").forEach(v => v.remove());
     tile.prepend(element);
   } else {
@@ -52,131 +175,7 @@ function attachTrack(track, identity, name) {
   }
 }
 
-function showParticipant(participant) {
-  participantTile(
-    participant.identity,
-    participant.name || participant.identity
-  );
-
-  participant.trackPublications.forEach(publication => {
-    if (publication.track) {
-      attachTrack(
-        publication.track,
-        participant.identity,
-        participant.name
-      );
-    }
-  });
-}
-
-function removeParticipant(identity) {
-  const tile = document.getElementById("tile-" + CSS.escape(identity));
-  if (tile) tile.remove();
-}
-
-async function createMeeting() {
-  const name = $("name").value.trim();
-
-  if (!name) {
-    message("Masukkan nama Anda terlebih dahulu.");
-    return;
-  }
-
-  $("createBtn").disabled = true;
-  message("Membuat ruangan...");
-
-  try {
-    const response = await fetch("/api/rooms", {
-      method: "POST"
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) throw new Error(data.error);
-
-    $("roomCode").value = data.room;
-    await joinMeeting(data.room, name);
-
-  } catch (error) {
-    message(error.message || "Gagal membuat meeting.");
-  } finally {
-    $("createBtn").disabled = false;
-  }
-}
-
-async function joinMeeting(code, name) {
-  if (!code || !name) {
-    message("Nama dan kode ruangan harus diisi.");
-    return;
-  }
-
-  message("Menghubungkan ke meeting...");
-
-  try {
-    const response = await fetch("/api/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        room: code,
-        name: name
-      })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) throw new Error(data.error);
-
-    myName = name;
-    currentRoom = code;
-
-    room = new Room({
-      adaptiveStream: true,
-      dynacast: true
-    });
-
-    registerRoomEvents();
-
-    await room.connect(data.url, data.token);
-
-    await room.localParticipant.setCameraEnabled(true);
-    await room.localParticipant.setMicrophoneEnabled(true);
-
-    home.classList.add("hidden");
-    meeting.classList.remove("hidden");
-
-    $("roomLabel").textContent = "Ruangan: " + currentRoom;
-
-    room.remoteParticipants.forEach(showParticipant);
-
-    showParticipant(room.localParticipant);
-
-    room.localParticipant.videoTrackPublications.forEach(publication => {
-      if (publication.track) {
-        attachTrack(
-          publication.track,
-          room.localParticipant.identity,
-          myName
-        );
-      }
-    });
-
-    const invite = new URL(window.location.href);
-    invite.searchParams.set("room", currentRoom);
-    history.replaceState({}, "", invite);
-
-  } catch (error) {
-    if (room) {
-      await room.disconnect();
-      room = null;
-    }
-
-    message(error.message || "Tidak dapat bergabung ke meeting.");
-  }
-}
-
-function registerRoomEvents() {
+function registerEvents() {
   room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
     attachTrack(
       track,
@@ -185,19 +184,25 @@ function registerRoomEvents() {
     );
   });
 
-  room.on(RoomEvent.TrackUnsubscribed, (track) => {
+  room.on(RoomEvent.TrackUnsubscribed, track => {
     track.detach().forEach(element => element.remove());
   });
 
   room.on(RoomEvent.ParticipantConnected, participant => {
     showParticipant(participant);
+    if (myRole === "host") refreshParticipants();
   });
 
   room.on(RoomEvent.ParticipantDisconnected, participant => {
-    removeParticipant(participant.identity);
+    document.getElementById(
+      "tile-" + CSS.escape(participant.identity)
+    )?.remove();
+
+    updateCount();
+    if (myRole === "host") refreshParticipants();
   });
 
-  room.on(RoomEvent.LocalTrackPublished, (publication) => {
+  room.on(RoomEvent.LocalTrackPublished, publication => {
     if (publication.track) {
       attachTrack(
         publication.track,
@@ -207,51 +212,92 @@ function registerRoomEvents() {
     }
   });
 
-  room.on(RoomEvent.DataReceived, (payload, participant) => {
+  room.on(RoomEvent.DataReceived, payload => {
     try {
-      const data = JSON.parse(new TextDecoder().decode(payload));
+      const data = JSON.parse(
+        new TextDecoder().decode(payload)
+      );
 
       if (data.type === "chat") {
         addChat(data.name, data.text);
       }
     } catch (error) {
-      console.error("Pesan tidak dapat dibaca", error);
+      console.error(error);
     }
   });
 
   room.on(RoomEvent.Disconnected, () => {
-    if (!meeting.classList.contains("hidden")) {
-      alert("Koneksi meeting terputus.");
-      leaveMeeting(false);
+    if (room) {
+      room = null;
+      resetMeeting();
     }
   });
 }
 
-async function leaveMeeting(disconnect = true) {
-  if (disconnect && room) {
-    await room.disconnect();
-  }
+function updateCount() {
+  if (!room) return;
 
-  room = null;
-  videoGrid.innerHTML = "";
-  meeting.classList.add("hidden");
-  home.classList.remove("hidden");
-  $("chatPanel").classList.add("hidden");
-
-  history.replaceState({}, "", window.location.pathname);
-  message("Anda telah keluar dari meeting.");
+  $("count").textContent =
+    (room.remoteParticipants.size + 1) + " Peserta";
 }
 
-$("createBtn").addEventListener("click", createMeeting);
+async function refreshParticipants() {
+  if (myRole !== "host") return;
 
-$("joinBtn").addEventListener("click", () => {
-  joinMeeting(
-    $("roomCode").value.trim(),
-    $("name").value.trim()
-  );
-});
+  try {
+    const list = await api(
+      "/api/participants",
+      {},
+      "GET"
+    );
 
-$("leaveBtn").addEventListener("click", () => leaveMeeting());
+    $("participants").innerHTML = "";
+
+    list.forEach(person => {
+      const row = document.createElement("div");
+      row.className = "participant-row";
+
+      const name = document.createElement("span");
+      name.textContent =
+        person.name + (person.isHost ? " (Ketua)" : "");
+
+      row.appendChild(name);
+
+      if (!person.isHost) {
+        const remove = document.createElement("button");
+        remove.textContent = "Keluarkan";
+        remove.className = "remove-btn";
+
+        remove.addEventListener("click", async () => {
+          if (!confirm("Keluarkan peserta ini?")) return;
+
+          try {
+            await api("/api/host/remove", {
+              identity: person.identity
+            });
+
+            await refreshParticipants();
+          } catch (error) {
+            alert(error.message);
+          }
+        });
+
+        row.appendChild(remove);
+      }
+
+      $("participants").appendChild(row);
+    });
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+$("refreshBtn").addEventListener(
+  "click",
+  refreshParticipants
+);
+
+$("joinBtn").addEventListener("click", enterMeeting);
 
 $("micBtn").addEventListener("click", async () => {
   if (!room) return;
@@ -259,9 +305,8 @@ $("micBtn").addEventListener("click", async () => {
   const enabled = !room.localParticipant.isMicrophoneEnabled;
   await room.localParticipant.setMicrophoneEnabled(enabled);
 
-  $("micBtn").classList.toggle("off", !enabled);
-  $("micBtn").querySelector("span").textContent =
-    enabled ? "Mic" : "Mic Mati";
+  $("micBtn").textContent =
+    enabled ? "🎙️ Mikrofon" : "🔇 Mic Mati";
 });
 
 $("cameraBtn").addEventListener("click", async () => {
@@ -270,20 +315,19 @@ $("cameraBtn").addEventListener("click", async () => {
   const enabled = !room.localParticipant.isCameraEnabled;
   await room.localParticipant.setCameraEnabled(enabled);
 
-  $("cameraBtn").classList.toggle("off", !enabled);
-  $("cameraBtn").querySelector("span").textContent =
-    enabled ? "Kamera" : "Kamera Mati";
+  $("cameraBtn").textContent =
+    enabled ? "📷 Kamera" : "🚫 Kamera Mati";
 });
 
 $("copyBtn").addEventListener("click", async () => {
-  const url = new URL(window.location.href);
-  url.searchParams.set("room", currentRoom);
-
   try {
-    await navigator.clipboard.writeText(url.toString());
+    await navigator.clipboard.writeText(
+      window.location.origin
+    );
+
     $("copyBtn").textContent = "Link Tersalin!";
   } catch {
-    prompt("Salin link meeting ini:", url.toString());
+    prompt("Salin link KPLI.COM:", window.location.origin);
   }
 });
 
@@ -302,12 +346,13 @@ function addChat(name, text) {
   const sender = document.createElement("strong");
   sender.textContent = name;
 
-  const content = document.createElement("div");
+  const content = document.createElement("p");
   content.textContent = text;
 
   item.append(sender, content);
   $("chatMessages").appendChild(item);
-  $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+  $("chatMessages").scrollTop =
+    $("chatMessages").scrollHeight;
 }
 
 $("chatForm").addEventListener("submit", async event => {
@@ -318,16 +363,15 @@ $("chatForm").addEventListener("submit", async event => {
   const text = $("chatInput").value.trim();
   if (!text) return;
 
-  const payload = new TextEncoder().encode(JSON.stringify({
-    type: "chat",
-    name: myName,
-    text: text
-  }));
-
   try {
-    await room.localParticipant.publishData(payload, {
-      reliable: true
-    });
+    await room.localParticipant.publishData(
+      new TextEncoder().encode(JSON.stringify({
+        type: "chat",
+        name: myName,
+        text
+      })),
+      { reliable: true }
+    );
 
     addChat("Anda", text);
     $("chatInput").value = "";
@@ -336,11 +380,22 @@ $("chatForm").addEventListener("submit", async event => {
   }
 });
 
-// Isi kode ruangan otomatis dari link undangan.
-const params = new URLSearchParams(location.search);
-const invitedRoom = params.get("room");
+function resetMeeting() {
+  $("meeting").classList.add("hidden");
+  $("home").classList.remove("hidden");
+  $("videoGrid").innerHTML = "";
+  $("chatMessages").innerHTML = "";
+  $("chatPanel").classList.add("hidden");
+  $("adminPanel").classList.add("hidden");
+  $("password").value = "";
+  session = "";
+  showError("Koneksi meeting telah berakhir.");
+}
 
-if (invitedRoom) {
-  $("roomCode").value = invitedRoom;
-      }
-                              
+$("leaveBtn").addEventListener("click", async () => {
+  if (room) await room.disconnect();
+
+  room = null;
+  resetMeeting();
+});
+    
